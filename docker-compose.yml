@@ -1,0 +1,17 @@
+services:
+  easyjack-torznab:
+    image: python:3.12-alpine
+    container_name: easyjack-torznab
+    restart: unless-stopped
+    command: ["python", "-u", "/app/server.py"]
+    volumes:
+      - ./app:/app:ro
+      - ./data:/data
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    environment:
+      TZ: Europe/Rome
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
