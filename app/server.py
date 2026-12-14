@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape, quoteattr
@@ -40,6 +41,9 @@ RSS_OLD_TTL = int(os.environ.get("RSS_OLD_TTL", "21600"))        # recheck of ol
 RSS_UPGRADES = os.environ.get("RSS_UPGRADES", "1") == "1"        # also offer releases for items we already have
 RSS_UPGRADE_RECENT_TTL = int(os.environ.get("RSS_UPGRADE_RECENT_TTL", "3600"))
 RSS_UPGRADE_OLD_TTL = int(os.environ.get("RSS_UPGRADE_OLD_TTL", "86400"))
+SEASON_SEARCH = os.environ.get("SEASON_SEARCH", "1") == "1"       # whole-season searches query every episode
+SEASON_WORKERS = int(os.environ.get("SEASON_WORKERS", "4"))       # parallel upstream requests per season search
+SEASON_MAX_EPS = int(os.environ.get("SEASON_MAX_EPS", "40"))      # episodes queried at most per season
 STATE_FILE = os.environ.get("STATE_FILE", "/data/state.json")
 PORT = int(os.environ.get("PORT", "8001"))
 UA = "Mozilla/5.0 (compatible; easyjack-torznab/0.1)"
@@ -110,7 +114,12 @@ def cinemeta_meta(kind, imdb):
 
 def pack_title(title, n):
     """One torrent holds the whole season: present it as a multi-episode release S01E01-E<n>."""
-    t = re.sub(r"\bS(\d{1,2})E\d{1,3}\b", lambda m: "S%sE01-E%02d" % (m.group(1), n), title, count=1, flags=re.I)
+    # (?<![A-Za-z0-9]) instead of \b so that "Name_S02E01_Title" is matched too
+    t = re.sub(r"(?<![A-Za-z0-9])S(\d{1,2})E\d{1,3}(?![0-9])", lambda m: "S%sE01-E%02d" % (m.group(1), n),
+               title, count=1, flags=re.I)
+    if t == title:  # "2x01" style
+        t = re.sub(r"(?<![A-Za-z0-9])(\d{1,2})x\d{2,3}(?![0-9])", lambda m: "S%02dE01-E%02d" % (int(m.group(1)), n),
+                   title, count=1)
     return re.sub(r"(S\d{1,2}E01-E\d{2})\s*-\s*[^\[\]]+?(?=\s*\[)", r"\1", t)
 
 
@@ -446,6 +455,46 @@ def rss_feed(kind):
         return items
 
 
+def season_search(ident, name, season, n_eps, imdb=None, tmdb=None):
+    """Whole-season search (Sonarr season/interactive search): Easy Streams only answers per episode,
+    so every episode of the season is queried (in parallel, cached) and the results are merged.
+    A torrent returned for two or more episodes is a season pack and is listed once as S01E01-EnN."""
+    if not SEASON_SEARCH:
+        log("search stagione %s:%d disattivata (SEASON_SEARCH=0)" % (ident, season))
+        return []
+    if not n_eps:
+        log("search stagione %s:%d: numero di episodi sconosciuto, ignorata" % (ident, season))
+        return []
+    eps = list(range(1, min(n_eps, SEASON_MAX_EPS) + 1))
+
+    def fetch(e):
+        path = "series/%s:%d:%d" % (ident, season, e)
+        try:
+            return e, cached("st:" + path, lambda: es_streams(path))[0]
+        except Exception as ex:
+            log("search stagione: upstream fallito per", path, repr(ex))
+            return e, []
+
+    with ThreadPoolExecutor(max_workers=max(1, SEASON_WORKERS)) as pool:
+        per_ep = dict(pool.map(fetch, eps))
+    count = {}
+    for e in eps:
+        for h in {(x.get("infoHash") or "").lower() for x in per_ep.get(e) or []} - {""}:
+            count[h] = count.get(h, 0) + 1
+    packs = {h for h, n in count.items() if n > 1}
+    stats = {"no_hash": 0, "dupes": 0, "packs": 0, "no_name": 0, "ita_tagged": 0}
+    imdb_tt = imdb if (imdb and str(imdb).startswith("tt")) else None
+    pack_items, ep_items, seen = [], [], set()
+    for e in eps:
+        for it in build_items(per_ep.get(e) or [], "series", name, season, e, stats, imdb_tt, tmdb or None,
+                              pack_hashes=packs, n_eps=n_eps):
+            if it["hash"] in seen:
+                continue
+            seen.add(it["hash"])
+            (pack_items if it["hash"] in packs else ep_items).append(it)
+    return pack_items + ep_items
+
+
 def do_search(t, p):
     t0 = time.time()
     q = (p.get("q") or "").strip()
@@ -456,8 +505,11 @@ def do_search(t, p):
         kind = "series"
     else:
         m = re.search(r"^(.+?)\s+S(\d{1,2})E(\d{1,3})\b", q, re.I)
+        ms = re.search(r"^(.+?)\s+S(\d{1,2})$", q, re.I)
         if m:
             kind, q, season, ep = "series", m.group(1).strip(), int(m.group(2)), int(m.group(3))
+        elif ms:  # "Name S02" = whole season
+            kind, q, season, ep = "series", ms.group(1).strip(), int(ms.group(2)), None
         else:
             kind = "movie"
     imdb, tmdb = norm_imdb(p.get("imdbid")), (p.get("tmdbid") or "").strip()
@@ -496,8 +548,8 @@ def do_search(t, p):
                     break
         imdb, name = pick.get("imdb_id") or pick.get("id"), pick.get("name")
     if kind == "series":
-        if season is None or ep is None:
-            log("search", t, "senza season/ep (%r,%r): ignorata (niente pacchetti nel prototipo)" % (season, ep))
+        if season is None:
+            log("search", t, "serie senza stagione: ignorata")
             return []
         if imdb:
             try:
@@ -506,6 +558,12 @@ def do_search(t, p):
                 n_eps = (meta.get("eps") or {}).get(season)
             except Exception as e:  # name / episode count are optional
                 log("name lookup fallita:", e)
+        if ep is None:
+            items = season_search(imdb or ("tmdb:" + tmdb), name, season, n_eps, imdb, tmdb)
+            items = items[:min(to_int(p.get("limit")) or 100, 100)]
+            log("search", t, "stagione %s:%d | episodi=%s | restituiti=%d | %d ms"
+                % (imdb or tmdb, season, n_eps, len(items), (time.time() - t0) * 1000))
+            return items
     year = None
     if kind == "movie" and imdb:
         try:

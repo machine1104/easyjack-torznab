@@ -12,6 +12,7 @@ Traduce le ricerche Torznab in richieste `stream` dell'addon Stremio e restituis
 - Categorie Torznab (film/serie, SD/HD/UHD, anime) ricavate dal titolo
 - Normalizzazione dei titoli perche' Sonarr/Radarr li riconoscano (nome ufficiale, anno, tag `ITA`)
 - Pack di stagione opzionali (`ALLOW_PACKS=1`), presentati come `S01E01-EnN`
+- **Ricerca per stagione intera** (es. ricerca interattiva di una stagione in Sonarr): Easy Streams risponde solo per singolo episodio, quindi vengono interrogati tutti gli episodi della stagione in parallelo (con cache) e i risultati uniti; un torrent che compare in piu' episodi e' un pack e viene mostrato una sola volta. La prima ricerca di una stagione richiede qualche decina di secondi, le successive usano la cache
 - **RSS simulato**: Easy Streams non ha un feed, quindi l'RSS viene costruito interrogando gli elementi mancanti (e gli upgrade sotto il cutoff dei custom format) di Sonarr/Radarr, con cache e intervalli di cortesia verso il server remoto
 - Cache delle risposte, rate limit verso l'upstream, API key opzionale
 
@@ -55,6 +56,9 @@ Poi sincronizza con Sonarr/Radarr come per qualsiasi altro indexer.
 | `RSS_RECENT_TTL` / `RSS_OLD_TTL` | `1800` / `21600` | ricontrollo elementi recenti (<7 giorni) / vecchi |
 | `RSS_UPGRADES` | `1` | propone release anche per elementi gia' presenti sotto il cutoff |
 | `RSS_UPGRADE_RECENT_TTL` / `RSS_UPGRADE_OLD_TTL` | `3600` / `86400` | ricontrollo degli upgrade |
+| `SEASON_SEARCH` | `1` | ricerca per stagione intera (interroga ogni episodio) |
+| `SEASON_WORKERS` | `4` | richieste in parallelo verso l'upstream per una ricerca di stagione |
+| `SEASON_MAX_EPS` | `40` | episodi interrogati al massimo per stagione |
 | `SAMPLE_ID` / `SAMPLE_SERIES_ID` | `tt0133093` / `tt0944947` | titoli di esempio per le query vuote |
 | `STATE_FILE` | `/data/state.json` | file di stato |
 
