@@ -46,7 +46,11 @@ Poi sincronizza con Sonarr/Radarr come per qualsiasi altro indexer.
 | `PORT` | `8001` | porta di ascolto |
 | `ES_BASE` / `ES_CONFIG` | Easy Streams / vuota | addon Stremio a monte e relativa configurazione |
 | `ALLOW_PACKS` | `0` | accetta i pack di stagione |
-| `FAKE_SEEDERS` | `5` | seeders riportati (gli stream non ne hanno) |
+| `FAKE_SEEDERS` | `5` | seeders riportati quando nessun tracker risponde allo scrape |
+| `SCRAPE` | `1` | chiede seeders/peers reali ai tracker UDP pubblici (scrape BEP 15), cache per torrent |
+| `SCRAPE_TRACKERS` | opentrackr, stealth.si, torrent.eu.org, demonii, desync, qu.ax | tracker UDP interrogati (separati da virgola); vale il valore piu alto |
+| `SCRAPE_TIMEOUT` | `3` | secondi di attesa per tracker |
+| `SCRAPE_TTL` | `1800` | secondi di cache dei conteggi |
 | `EMPTY_SAMPLE` | `1` | query vuota: `1` titolo di esempio, `0` nessun risultato |
 | `CACHE_TTL` / `EMPTY_TTL` | `1800` / `300` | durata cache (s) per risultati / risultati vuoti |
 | `MIN_INTERVAL` | `0.7` | secondi minimi tra due chiamate all'upstream |

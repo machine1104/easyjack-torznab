@@ -8,7 +8,10 @@ Only the Python standard library is used.
 """
 import json
 import os
+import random
 import re
+import socket
+import struct
 import threading
 import time
 import urllib.parse
@@ -25,7 +28,15 @@ CACHE_TTL = int(os.environ.get("CACHE_TTL", "1800"))
 EMPTY_TTL = int(os.environ.get("EMPTY_TTL", "300"))
 MIN_INTERVAL = float(os.environ.get("MIN_INTERVAL", "0.7"))
 ALLOW_PACKS = os.environ.get("ALLOW_PACKS", "0") == "1"
-FAKE_SEEDERS = int(os.environ.get("FAKE_SEEDERS", "5"))
+FAKE_SEEDERS = int(os.environ.get("FAKE_SEEDERS", "5"))   # used when no tracker answers the scrape
+# Real seeders/peers: ask public UDP trackers (BEP 15 scrape); the best answer per torrent is used.
+SCRAPE = os.environ.get("SCRAPE", "1") == "1"
+SCRAPE_TRACKERS = [t.strip() for t in os.environ.get("SCRAPE_TRACKERS", ",".join([
+    "udp://tracker.opentrackr.org:1337/announce", "udp://open.stealth.si:80/announce",
+    "udp://tracker.torrent.eu.org:451/announce", "udp://open.demonii.com:1337/announce",
+    "udp://exodus.desync.com:6969/announce", "udp://tracker.qu.ax:6969/announce"])).split(",") if t.strip()]
+SCRAPE_TIMEOUT = float(os.environ.get("SCRAPE_TIMEOUT", "3"))
+SCRAPE_TTL = int(os.environ.get("SCRAPE_TTL", "1800"))
 SAMPLE_ID = os.environ.get("SAMPLE_ID", "tt0133093")
 SAMPLE_SERIES_ID = os.environ.get("SAMPLE_SERIES_ID", "tt0944947")
 EMPTY_SAMPLE = os.environ.get("EMPTY_SAMPLE", "1") == "1"  # 0 = empty queries (RSS) return nothing
@@ -246,8 +257,77 @@ def render_caps():
             '</categories></caps>')
 
 
+_scrape_cache = {}   # infohash -> (expires, seeders, leechers)
+_scrape_lock = threading.Lock()
+
+
+def _udp_scrape(tracker, hashes):
+    """BEP 15 scrape of up to 74 hashes on one UDP tracker -> {hash: (seeders, leechers)}."""
+    m = re.match(r"udp://([^:/]+):(\d+)", tracker)
+    if not m:
+        return {}
+    addr, out = (m.group(1), int(m.group(2))), {}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+        sk.settimeout(SCRAPE_TIMEOUT)
+        tid = random.getrandbits(32)
+        sk.sendto(struct.pack(">QII", 0x41727101980, 0, tid), addr)
+        r = sk.recv(2048)
+        if len(r) < 16 or struct.unpack(">II", r[:8]) != (0, tid):
+            return {}
+        conn = r[8:16]
+        for i in range(0, len(hashes), 74):
+            chunk = hashes[i:i + 74]
+            tid = random.getrandbits(32)
+            sk.sendto(conn + struct.pack(">II", 2, tid) + b"".join(bytes.fromhex(h) for h in chunk), addr)
+            r = sk.recv(8 + 12 * len(chunk) + 64)
+            if len(r) < 8 or struct.unpack(">II", r[:8]) != (2, tid):
+                continue
+            for j, h in enumerate(chunk):
+                if len(r) >= 8 + 12 * (j + 1):
+                    se, _, le = struct.unpack(">III", r[8 + 12 * j:20 + 12 * j])
+                    out[h] = (se, le)
+    return out
+
+
+def scrape_counts(hashes):
+    """{hash: (seeders, leechers)} from the public trackers (max over trackers, cached).
+    Hashes no tracker answered for are left out (the caller falls back to FAKE_SEEDERS)."""
+    if not SCRAPE or not hashes:
+        return {}
+    now, res, todo = time.time(), {}, []
+    with _scrape_lock:
+        for h in hashes:
+            c = _scrape_cache.get(h)
+            if c and c[0] > now:
+                if c[1] is not None:
+                    res[h] = (c[1], c[2])
+            else:
+                todo.append(h)
+    if todo:
+        best = {}
+
+        def one(tr):
+            try:
+                return _udp_scrape(tr, todo)
+            except Exception:
+                return {}
+        with ThreadPoolExecutor(max_workers=max(1, len(SCRAPE_TRACKERS))) as pool:
+            for got in pool.map(one, SCRAPE_TRACKERS):
+                for h, (se, le) in got.items():
+                    ps, pl = best.get(h, (0, 0))
+                    best[h] = (max(ps, se), max(pl, le))
+        with _scrape_lock:
+            for h in todo:
+                v = best.get(h)
+                _scrape_cache[h] = (now + (SCRAPE_TTL if v else 300), v[0] if v else None, v[1] if v else None)
+        res.update(best)
+        log("scrape: %d torrent, %d con risposta dai tracker" % (len(todo), len(best)))
+    return res
+
+
 def render_feed(items):
     now = formatdate(usegmt=True)
+    counts = scrape_counts([it["hash"] for it in items])
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" '
            'xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>',
@@ -266,7 +346,8 @@ def render_feed(items):
         for c in it["cats"]:
             out.append("<category>%d</category>" % c)
             out.append(a("category", c))
-        out += [a("size", it["size"]), a("seeders", FAKE_SEEDERS), a("peers", FAKE_SEEDERS),
+        se, le = counts.get(it["hash"], (FAKE_SEEDERS, 0))
+        out += [a("size", it["size"]), a("seeders", se), a("peers", se + le),
                 a("infohash", it["hash"]), a("magneturl", it["magnet"]),
                 a("downloadvolumefactor", 1), a("uploadvolumefactor", 1)]
         if it.get("imdb") and str(it["imdb"]).startswith("tt"):
