@@ -112,15 +112,16 @@ def cinemeta_meta(kind, imdb):
     return {"name": m.get("name"), "year": y.group(0) if y else None, "eps": eps}
 
 
-def pack_title(title, n):
-    """One torrent holds the whole season: present it as a multi-episode release S01E01-E<n>."""
+def pack_title(title, last, first=1):
+    """One torrent holds several episodes: present it as a multi-episode release S01E<first>-E<last>
+    (the whole season when first=1 and last=number of episodes)."""
     # (?<![A-Za-z0-9]) instead of \b so that "Name_S02E01_Title" is matched too
-    t = re.sub(r"(?<![A-Za-z0-9])S(\d{1,2})E\d{1,3}(?![0-9])", lambda m: "S%sE01-E%02d" % (m.group(1), n),
-               title, count=1, flags=re.I)
+    t = re.sub(r"(?<![A-Za-z0-9])S(\d{1,2})E\d{1,3}(?:-?E\d{1,3})?(?![0-9])",
+               lambda m: "S%sE%02d-E%02d" % (m.group(1), first, last), title, count=1, flags=re.I)
     if t == title:  # "2x01" style
-        t = re.sub(r"(?<![A-Za-z0-9])(\d{1,2})x\d{2,3}(?![0-9])", lambda m: "S%02dE01-E%02d" % (int(m.group(1)), n),
-                   title, count=1)
-    return re.sub(r"(S\d{1,2}E01-E\d{2})\s*-\s*[^\[\]]+?(?=\s*\[)", r"\1", t)
+        t = re.sub(r"(?<![A-Za-z0-9])(\d{1,2})x\d{2,3}(?![0-9])",
+                   lambda m: "S%02dE%02d-E%02d" % (int(m.group(1)), first, last), title, count=1)
+    return re.sub(r"(S\d{1,2}E\d{2}-E\d{2})\s*-\s*[^\[\]]+?(?=\s*\[)", r"\1", t)
 
 
 def norm(s):
@@ -164,8 +165,10 @@ def category_ids(kind, title):
 
 
 def build_items(streams, kind, name, season, ep, stats, imdb=None, tmdb=None, year=None,
-                pack_hashes=(), n_eps=None):
+                pack_hashes=(), n_eps=None, pack_ranges=None):
+    """pack_ranges: {hash: (first_ep, last_ep)} when the episodes a pack holds are known (season search)."""
     items, seen = [], set()
+    pack_ranges = pack_ranges or {}
     for s in streams:
         h = (s.get("infoHash") or "").lower()
         if not h:
@@ -194,7 +197,12 @@ def build_items(streams, kind, name, season, ep, stats, imdb=None, tmdb=None, ye
                 and not re.search(r"S\d{1,2}E\d{1,3}|\b\d{1,2}x\d{2}\b", title, re.I):
             title = "%s S%02dE%02d %s" % (name, season, ep, title)
         size_mult = 1
-        if is_pack and n_eps and n_eps > 1:
+        if is_pack and h in pack_ranges:
+            first, last = pack_ranges[h]
+            title = pack_title(title, last, first)
+            size_mult = last - first + 1
+            stats["pack_items"] = stats.get("pack_items", 0) + 1
+        elif is_pack and n_eps and n_eps > 1:
             title = pack_title(title, n_eps)
             size_mult = n_eps
             stats["pack_items"] = stats.get("pack_items", 0) + 1
@@ -458,7 +466,8 @@ def rss_feed(kind):
 def season_search(ident, name, season, n_eps, imdb=None, tmdb=None):
     """Whole-season search (Sonarr season/interactive search): Easy Streams only answers per episode,
     so every episode of the season is queried (in parallel, cached) and the results are merged.
-    A torrent returned for two or more episodes is a season pack and is listed once as S01E01-EnN."""
+    A torrent returned for two or more episodes is a pack and is listed once as S01E<first>-E<last>,
+    with the range of episodes it was actually returned for (a 2-episode torrent is not a whole season)."""
     if not SEASON_SEARCH:
         log("search stagione %s:%d disattivata (SEASON_SEARCH=0)" % (ident, season))
         return []
@@ -477,17 +486,18 @@ def season_search(ident, name, season, n_eps, imdb=None, tmdb=None):
 
     with ThreadPoolExecutor(max_workers=max(1, SEASON_WORKERS)) as pool:
         per_ep = dict(pool.map(fetch, eps))
-    count = {}
+    seen_in = {}
     for e in eps:
         for h in {(x.get("infoHash") or "").lower() for x in per_ep.get(e) or []} - {""}:
-            count[h] = count.get(h, 0) + 1
-    packs = {h for h, n in count.items() if n > 1}
+            seen_in.setdefault(h, []).append(e)
+    ranges = {h: (min(es), max(es)) for h, es in seen_in.items() if len(es) > 1}
+    packs = set(ranges)
     stats = {"no_hash": 0, "dupes": 0, "packs": 0, "no_name": 0, "ita_tagged": 0}
     imdb_tt = imdb if (imdb and str(imdb).startswith("tt")) else None
     pack_items, ep_items, seen = [], [], set()
     for e in eps:
         for it in build_items(per_ep.get(e) or [], "series", name, season, e, stats, imdb_tt, tmdb or None,
-                              pack_hashes=packs, n_eps=n_eps):
+                              pack_hashes=packs, n_eps=n_eps, pack_ranges=ranges):
             if it["hash"] in seen:
                 continue
             seen.add(it["hash"])
