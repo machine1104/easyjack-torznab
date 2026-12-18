@@ -18,6 +18,9 @@ def status_data():
     return {"version": __version__, "uptime_s": int(time.time() - STARTED),
             "settings": {"min_seeders": config.MIN_SEEDERS, "unknown_seeders": config.UNKNOWN_SEEDERS,
                          "trimmer": config.TRIMMER, "trim_dry_run": config.TRIM_DRY_RUN,
+                         "speed_check": config.SPEED_CHECK and "%g min metadati, %g min prova, %g KB/s, %g h" % (
+                             config.SPEED_META_MIN, config.SPEED_GRACE_MIN, config.SPEED_MIN_KBS,
+                             config.SPEED_MAX_ETA_H),
                          "packs": config.ALLOW_PACKS, "season_search": config.SEASON_SEARCH,
                          "rss": config.RSS_SIMULATE},
             "known_torrents": n_files, "tracker_counts_cached": n_scrape,

@@ -13,7 +13,7 @@ from easyjack.util import log  # noqa: E402
 def main():
     store.load()
     threading.Thread(target=store.saver_loop, name="saver", daemon=True).start()
-    if config.TRIMMER:
+    if config.TRIMMER or config.SPEED_CHECK:
         threading.Thread(target=trimmer.loop, name="trimmer", daemon=True).start()
     log("EasyJack %s in ascolto su :%d | upstream=%s | min seed=%d (sconosciuti: %s) | pack=%s | trimmer=%s | api_key=%s"
         % (__version__, config.PORT, config.ES_BASE, config.MIN_SEEDERS, config.UNKNOWN_SEEDERS,

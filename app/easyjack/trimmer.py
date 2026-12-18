@@ -10,7 +10,7 @@ Torrents from other indexers are never touched."""
 import re
 import time
 
-from . import config, store
+from . import config, speedcheck, store
 from .clients import qbit, radarr, sonarr
 from .util import basename, ep_key, event, log
 
@@ -151,11 +151,13 @@ def _cleanup(app, t, recs, st):
 
 
 def cycle():
+    live = set()
     for app, cat, inc in ((sonarr, config.SONARR_CATEGORY, "includeEpisode=true"),
                           (radarr, config.RADARR_CATEGORY, "includeMovie=true")):
         if not app.enabled or not cat:
             continue
         torrents = [t for t in qbit("torrents/info?category=" + cat) if t["hash"].lower() in store.files]
+        live.update(t["hash"].lower() for t in torrents)
         if not torrents:
             continue
         by_hash = {}
@@ -166,6 +168,13 @@ def cycle():
             h = t["hash"].lower()
             recs = by_hash.get(h)
             if not recs or config.INDEXER_MATCH not in (recs[0].get("indexer") or "").lower():
+                continue
+            try:
+                if config.SPEED_CHECK and speedcheck.check(app, t, recs):
+                    continue
+            except Exception as e:
+                log("controllo velocita [%s] errore: %r" % (t["name"], e))
+            if not config.TRIMMER:
                 continue
             st = store.trims.get(h)
             try:
@@ -179,11 +188,14 @@ def cycle():
                     store.touch()
             except Exception as e:
                 log("trimmer [%s] errore: %r" % (t["name"], e))
+    speedcheck.forget_missing(live)
 
 
 def loop():
-    log("trimmer attivo | qBittorrent=%s | categorie %s/%s | ogni %ds%s" % (
-        config.QBIT_URL, config.SONARR_CATEGORY, config.RADARR_CATEGORY, config.TRIM_INTERVAL,
+    log("trimmer=%s controllo velocita=%s (metadati %g min, prova %g min, min %g KB/s, max %g h) | qBittorrent=%s"
+        " | categorie %s/%s | ogni %ds%s" % (
+        config.TRIMMER, config.SPEED_CHECK, config.SPEED_META_MIN, config.SPEED_GRACE_MIN, config.SPEED_MIN_KBS,
+        config.SPEED_MAX_ETA_H, config.QBIT_URL, config.SONARR_CATEGORY, config.RADARR_CATEGORY, config.TRIM_INTERVAL,
         " | DRY_RUN" if config.TRIM_DRY_RUN else ""))
     while True:
         try:

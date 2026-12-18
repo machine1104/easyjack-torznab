@@ -98,3 +98,11 @@ TRIM_INTERVAL = _int("TRIM_INTERVAL", 10)
 TRIM_MAX_PROGRESS = _float("TRIM_MAX_PROGRESS", 0.5)
 TRIM_CLEANUP = _bool("TRIM_CLEANUP", True)
 TRIM_DRY_RUN = _bool("TRIM_DRY_RUN", False)
+
+# --- speed check: a torrent from EasyJack that does not start or crawls is dropped (blocklist + new search)
+SPEED_CHECK = _bool("SPEED_CHECK", True)
+SPEED_META_MIN = _float("SPEED_META_MIN", 5)        # minutes allowed to get the metadata
+SPEED_GRACE_MIN = _float("SPEED_GRACE_MIN", 10)     # trial length once downloading
+SPEED_MIN_KBS = _float("SPEED_MIN_KBS", 500)        # below this average speed ...
+SPEED_MAX_ETA_H = _float("SPEED_MAX_ETA_H", 3)      # ... and with more than this left, it is dropped
+SPEED_MAX_PROGRESS = _float("SPEED_MAX_PROGRESS", 0.5)   # never drop past this
