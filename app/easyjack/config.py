@@ -25,6 +25,19 @@ STATE_FILE = os.environ.get("STATE_FILE", "/data/state.json")
 # --- upstream (Easy Streams addon + Cinemeta)
 ES_BASE = os.environ.get("ES_BASE", "https://easystreams.realbestia.com").rstrip("/")
 ES_CONFIG = os.environ.get("ES_CONFIG", "").strip("/")
+# More Stremio addons with the same stream format, queried together with Easy Streams and merged.
+# ICV_URL = IlCorsaroViola base URL with its configuration segment (everything before /manifest.json).
+ICV_URL = os.environ.get("ICV_URL", "").strip().rstrip("/")
+if ICV_URL.endswith("/manifest.json"):
+    ICV_URL = ICV_URL[:-len("/manifest.json")]
+# IlCorsaroViola blacklists an IP for minutes after ~8 torrent answers in 60 s - and the IP is shared with
+# Stremio at home - so it gets a hard budget; when it is used up the source is skipped, never waited for.
+ICV_MAX_PER_MIN = _int("ICV_MAX_PER_MIN", 5)
+ICV_IN_SEASON = _int("ICV_IN_SEASON", 2)      # at most this many episodes of a season search go to ICV
+ICV_IN_RSS = _bool("ICV_IN_RSS", False)
+# (name, base url, max requests per minute or 0 = no limit)
+SOURCES = [("EasyStreams", ES_BASE + ("/" + ES_CONFIG if ES_CONFIG else ""), 0)] + \
+    ([("IlCorsaroViola", ICV_URL, ICV_MAX_PER_MIN)] if ICV_URL else [])
 CINEMETA = os.environ.get("CINEMETA", "https://v3-cinemeta.strem.io").rstrip("/")
 CACHE_TTL = _int("CACHE_TTL", 1800)          # upstream answers with results
 EMPTY_TTL = _int("EMPTY_TTL", 300)           # upstream answers without results

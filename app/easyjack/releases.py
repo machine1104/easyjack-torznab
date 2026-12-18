@@ -48,9 +48,14 @@ def parse_stream(s):
         return None
     m = re.search(r"\U0001F4BE\s*([\d.,]+\s*(?:TB|GB|MB))", desc)
     trackers = [x[8:] for x in s.get("sources") or [] if isinstance(x, str) and x.startswith("tracker:")]
+    hint = (s.get("_meta") or {}).get("seeders")
+    if hint is None:
+        hm = re.search(r"\U0001F465\s*(\d+)", desc)   # "👥 18" in the description
+        hint = int(hm.group(1)) if hm else None
     return {"hash": h, "file": basename(fn), "idx": s.get("fileIdx"),
             "size": int(bh.get("videoSize") or 0) or human_size(m.group(1) if m else ""),
-            "ita": ITA_FLAG in desc, "trackers": trackers}
+            "ita": ITA_FLAG in desc, "trackers": trackers, "seeders_hint": hint,
+            "sources": s.get("_sources") or ([s["_source"]] if s.get("_source") else [])}
 
 
 def make_title(st, kind, name, season=None, ep=None, year=None):
@@ -80,6 +85,7 @@ def magnet(h, title, trackers):
 def release(st, kind, title, size, imdb=None, tmdb=None, season=None, episodes=None, file_map=None):
     return {"hash": st["hash"], "title": title, "size": size, "kind": kind, "season": season,
             "episodes": episodes or [], "imdb": imdb, "tmdb": tmdb, "trackers": st["trackers"],
+            "seeders_hint": st.get("seeders_hint"), "sources": st.get("sources") or [],
             "magnet": magnet(st["hash"], title, st["trackers"]), "cats": category_ids(kind, title),
             "files": file_map or {}}
 

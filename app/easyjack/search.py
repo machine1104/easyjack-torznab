@@ -46,8 +46,9 @@ def _season(ident, name, season, n_eps, imdb, tmdb, stats):
 
     def fetch(e):
         path = "series/%s:%d:%d" % (ident, season, e)
+        skip = () if e <= config.ICV_IN_SEASON else ("IlCorsaroViola",)   # strict request budget there
         try:
-            return e, upstream.streams(path)[0]
+            return e, upstream.streams(path, skip)[0]
         except Exception as ex:
             log("stagione: upstream fallito per", path, repr(ex))
             return e, []

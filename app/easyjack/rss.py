@@ -117,7 +117,8 @@ def feed(kind, stats):
         for c in due[:config.RSS_MAX_FETCH]:
             try:
                 upstream.streams_cache.put(c["path"], None, 0)   # force a fresh answer
-                _checked[c["path"]] = (time.time(), upstream.streams(c["path"])[0])
+                skip = () if config.ICV_IN_RSS else ("IlCorsaroViola",)
+                _checked[c["path"]] = (time.time(), upstream.streams(c["path"], skip)[0])
             except Exception as e:
                 log("rss: upstream fallito per", c["path"], repr(e))
         out, seen = [], set()

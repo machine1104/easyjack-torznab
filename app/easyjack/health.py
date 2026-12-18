@@ -143,6 +143,9 @@ def apply(releases, stats=None):
     out = []
     for r in releases:
         v = c.get(r["hash"])
+        if v is None and r.get("seeders_hint") is not None:   # trackers silent: trust the addon's count
+            v = (int(r["seeders_hint"]), 0)
+            stats["seed_da_addon"] = stats.get("seed_da_addon", 0) + 1
         if v is None:
             if config.SCRAPE and config.UNKNOWN_SEEDERS != "keep":
                 stats["scartati_sconosciuti"] = stats.get("scartati_sconosciuti", 0) + 1
