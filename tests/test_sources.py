@@ -62,3 +62,23 @@ class SeedHint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TorrentioFormat(unittest.TestCase):
+    def test_parse(self):
+        s = {"name": "Torrentio 4k", "infoHash": h(7), "fileIdx": 3, "video_size": 4756000000,
+             "title": "\U0001F4C1 The.Studio.2025.S01E07-08.2160p.ITA-ENG-G66\n"
+                      "\U0001F4C4 The.Studio.S01E07.Casting.2160p-G66.mkv\n"
+                      "\U0001F4E6 4.43 GB \U0001F464 2\n\U0001F50D 1337x\n\U0001F50A \U0001F1EC\U0001F1E7 / \U0001F1EE\U0001F1F9"}
+        st = releases.parse_stream(s)
+        self.assertEqual(st["file"], "The.Studio.S01E07.Casting.2160p-G66.mkv")
+        self.assertEqual(st["idx"], 3)
+        self.assertEqual(st["size"], 4756000000)
+        self.assertEqual(st["seeders_hint"], 2)
+        self.assertTrue(st["ita"])
+        s["_source"] = "Torrentio"      # Torrentio alone: the flag may be subtitles only
+        self.assertFalse(releases.parse_stream(s)["ita"])
+        s["_sources"] = ["EasyStreams", "Torrentio"]
+        self.assertTrue(releases.parse_stream(s)["ita"])
+        del s["video_size"]
+        self.assertGreater(releases.parse_stream(s)["size"], 4 * 10 ** 9)

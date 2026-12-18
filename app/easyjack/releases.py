@@ -41,21 +41,25 @@ def parse_stream(s):
     desc = s.get("description") or s.get("title") or ""
     fn = bh.get("filename") or ""
     if not fn:
-        m = re.search(r"\U0001F4C1\s*(.+?)\s+(?:\U0001F3A5|\U0001F4FA|\U0001F39E|\U0001F3A7|\U0001F50A|"
+        m = re.search(r"\U0001F4C4\s*(.+?)\s*(?:\n|$)", desc) or re.search(r"\U0001F4C1\s*(.+?)\s+(?:\U0001F3A5|\U0001F4FA|\U0001F39E|\U0001F3A7|\U0001F50A|"
                       r"\U0001F5E3|\U0001F4BE|\U0001F50D)", desc)
         fn = m.group(1) if m else ""
     if not fn:
         return None
-    m = re.search(r"\U0001F4BE\s*([\d.,]+\s*(?:TB|GB|MB))", desc)
+    # size: Easy Streams "💾 2.1 GB", Torrentio "📦 4.43 GB"
+    m = re.search(r"(?:\U0001F4BE|\U0001F4E6)\s*([\d.,]+\s*(?:TB|GB|MB))", desc)
     trackers = [x[8:] for x in s.get("sources") or [] if isinstance(x, str) and x.startswith("tracker:")]
     hint = (s.get("_meta") or {}).get("seeders")
     if hint is None:
-        hm = re.search(r"\U0001F465\s*(\d+)", desc)   # "👥 18" in the description
+        hm = re.search(r"(?:\U0001F465|\U0001F464)\s*(\d+)", desc)   # "👥 18" / Torrentio "👤 18"
         hint = int(hm.group(1)) if hm else None
+    srcs = s.get("_sources") or ([s["_source"]] if s.get("_source") else [])
+    # Torrentio's flags also count subtitle languages: there the 🇮🇹 flag is not proof of Italian audio
+    # (the release name still is, see make_title)
+    ita = ITA_FLAG in desc and not (srcs and all(x == "Torrentio" for x in srcs))
     return {"hash": h, "file": basename(fn), "idx": s.get("fileIdx"),
-            "size": int(bh.get("videoSize") or 0) or human_size(m.group(1) if m else ""),
-            "ita": ITA_FLAG in desc, "trackers": trackers, "seeders_hint": hint,
-            "sources": s.get("_sources") or ([s["_source"]] if s.get("_source") else [])}
+            "size": int(bh.get("videoSize") or s.get("video_size") or 0) or human_size(m.group(1) if m else ""),
+            "ita": ita, "trackers": trackers, "seeders_hint": hint, "sources": srcs}
 
 
 def make_title(st, kind, name, season=None, ep=None, year=None):

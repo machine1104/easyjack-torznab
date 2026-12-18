@@ -26,10 +26,16 @@ STATE_FILE = os.environ.get("STATE_FILE", "/data/state.json")
 ES_BASE = os.environ.get("ES_BASE", "https://easystreams.realbestia.com").rstrip("/")
 ES_CONFIG = os.environ.get("ES_CONFIG", "").strip("/")
 # More Stremio addons with the same stream format, queried together with Easy Streams and merged.
+def _addon(name):
+    u = os.environ.get(name, "").strip().rstrip("/")
+    return u[:-len("/manifest.json")] if u.endswith("/manifest.json") else u
+
+
+# TORRENTIO_URL = a Torrentio instance with its configuration (e.g. TorrentioITA), everything before /manifest.json.
+TORRENTIO_URL = _addon("TORRENTIO_URL")
+TORRENTIO_MAX_PER_MIN = _int("TORRENTIO_MAX_PER_MIN", 30)
 # ICV_URL = IlCorsaroViola base URL with its configuration segment (everything before /manifest.json).
-ICV_URL = os.environ.get("ICV_URL", "").strip().rstrip("/")
-if ICV_URL.endswith("/manifest.json"):
-    ICV_URL = ICV_URL[:-len("/manifest.json")]
+ICV_URL = _addon("ICV_URL")
 # IlCorsaroViola blacklists an IP for minutes after ~8 torrent answers in 60 s - and the IP is shared with
 # Stremio at home - so it gets a hard budget; when it is used up the source is skipped, never waited for.
 ICV_MAX_PER_MIN = _int("ICV_MAX_PER_MIN", 5)
@@ -37,6 +43,7 @@ ICV_IN_SEASON = _int("ICV_IN_SEASON", 2)      # at most this many episodes of a 
 ICV_IN_RSS = _bool("ICV_IN_RSS", False)
 # (name, base url, max requests per minute or 0 = no limit)
 SOURCES = [("EasyStreams", ES_BASE + ("/" + ES_CONFIG if ES_CONFIG else ""), 0)] + \
+    ([("Torrentio", TORRENTIO_URL, TORRENTIO_MAX_PER_MIN)] if TORRENTIO_URL else []) + \
     ([("IlCorsaroViola", ICV_URL, ICV_MAX_PER_MIN)] if ICV_URL else [])
 CINEMETA = os.environ.get("CINEMETA", "https://v3-cinemeta.strem.io").rstrip("/")
 CACHE_TTL = _int("CACHE_TTL", 1800)          # upstream answers with results

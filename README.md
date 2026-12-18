@@ -8,7 +8,7 @@ Solo libreria standard di Python, nessuna dipendenza.
 
 ## Cosa fa
 
-- **Più fonti:** Easy Streams e, opzionale, IlCorsaroViola (`ICV_URL`), interrogati insieme; i risultati sono uniti per info hash.
+- **Più fonti:** Easy Streams e, opzionali, un'istanza di Torrentio (`TORRENTIO_URL`, per esempio TorrentioITA) e IlCorsaroViola (`ICV_URL`), interrogati insieme; i risultati sono uniti per info hash. Per i risultati che arrivano solo da Torrentio la bandiera 🇮🇹 non vale come audio italiano (conta anche i sottotitoli): vale solo il nome della release.
 - **Ricerca** per testo (via Cinemeta → IMDb), `imdbid`, `tmdbid`; film, episodi e stagioni intere.
 - **Un episodio = un file.** Nella ricerca di un episodio ogni torrent, anche un pack di stagione, è proposto come quell'episodio con la dimensione del solo file; il **trimmer** fa poi scaricare a qBittorrent solo quel file (come Stremio).
 - **Stagione intera:** Easy Streams risponde per episodio, quindi vengono interrogati tutti gli episodi in parallelo (con cache). Un torrent che compare in più episodi è un pack, mostrato una volta con l'intervallo reale (`S01E07-E08`, non sempre `E01-E10`).
@@ -47,6 +47,7 @@ Consigliato in qBittorrent: *Opzioni → Download → "Mantieni i file non selez
 | `API_KEY` | | chiave richiesta da `/api` e `/status` |
 | `PORT` | `8001` | porta HTTP |
 | `ES_BASE` / `ES_CONFIG` | Easy Streams pubblico | indirizzo e configurazione dell'addon |
+| `TORRENTIO_URL` / `TORRENTIO_MAX_PER_MIN` | / `30` | fonte Torrentio: indirizzo dell'addon con la sua configurazione (la parte prima di `/manifest.json`) e massimo di richieste al minuto |
 | `ICV_URL` | | seconda fonte: indirizzo dell'addon IlCorsaroViola con la sua configurazione (la parte prima di `/manifest.json`); i risultati vengono uniti a quelli di Easy Streams |
 | `ICV_MAX_PER_MIN` / `ICV_IN_SEASON` / `ICV_IN_RSS` | `5` / `2` / `0` | IlCorsaroViola blocca l'IP per minuti oltre ~8 richieste al minuto (IP condiviso con Stremio): budget rigido, poi la fonte viene saltata; dopo un 429 si rispetta `Retry-After` |
 | `CACHE_TTL` / `EMPTY_TTL` / `META_TTL` | `1800` / `300` / `86400` | cache (s) di risultati, risultati vuoti, titoli Cinemeta |
