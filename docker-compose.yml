@@ -3,7 +3,7 @@ services:
     image: python:3.12-alpine
     container_name: easyjack-torznab
     restart: unless-stopped
-    command: ["python", "-u", "/app/server.py"]
+    command: ["python", "-u", "/app/main.py"]
     volumes:
       - ./app:/app:ro
       - ./data:/data
@@ -13,5 +13,10 @@ services:
       - .env
     environment:
       TZ: Europe/Rome
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request;urllib.request.urlopen('http://localhost:%s/health' % os.environ.get('PORT', '8001'), timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
     extra_hosts:
       - "host.docker.internal:host-gateway"

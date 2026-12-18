@@ -1,30 +1,32 @@
 # easyjack-torznab
 
-Ponte **Torznab** per usare [Easy Streams](https://easystreams.realbestia.com) (addon Stremio, "EasyJack") come indexer in **Prowlarr**, Sonarr e Radarr.
+Indexer **Torznab** per usare [Easy Streams](https://easystreams.realbestia.com) (addon Stremio, "EasyJack") in **Prowlarr**, Sonarr e Radarr, con un comportamento il più possibile simile a Stremio: un episodio = un file, solo torrent che partono davvero.
 
-Traduce le ricerche Torznab in richieste `stream` dell'addon Stremio e restituisce i torrent trovati (infoHash + tracker) come item Torznab con link magnet. Usa solo la libreria standard di Python, nessuna dipendenza.
+Solo libreria standard di Python, nessuna dipendenza.
 
-> Prototipo. Il progetto non ospita ne' indicizza contenuti: inoltra le richieste a un addon di terze parti. L'uso e' sotto la tua responsabilita', nel rispetto delle leggi del tuo paese.
+> Il progetto non ospita né indicizza contenuti: inoltra le richieste a un addon di terze parti. L'uso è sotto la tua responsabilità, nel rispetto delle leggi del tuo paese.
 
-## Funzioni
+## Cosa fa
 
-- Ricerca per testo (via Cinemeta → IMDb), `imdbid` e `tmdbid`; film e serie (`season`/`ep`)
-- Categorie Torznab (film/serie, SD/HD/UHD, anime) ricavate dal titolo
-- Normalizzazione dei titoli perche' Sonarr/Radarr li riconoscano (nome ufficiale, anno, tag `ITA`)
-- Pack di stagione opzionali (`ALLOW_PACKS=1`), presentati come `S01E01-EnN`
-- **Ricerca per stagione intera** (es. ricerca interattiva di una stagione in Sonarr): Easy Streams risponde solo per singolo episodio, quindi vengono interrogati tutti gli episodi della stagione in parallelo (con cache) e i risultati uniti; un torrent che compare in piu' episodi e' un pack e viene mostrato una sola volta. La prima ricerca di una stagione richiede qualche decina di secondi, le successive usano la cache
-- **RSS simulato**: Easy Streams non ha un feed, quindi l'RSS viene costruito interrogando gli elementi mancanti (e gli upgrade sotto il cutoff dei custom format) di Sonarr/Radarr, con cache e intervalli di cortesia verso il server remoto
-- Cache delle risposte, rate limit verso l'upstream, API key opzionale
+- **Ricerca** per testo (via Cinemeta → IMDb), `imdbid`, `tmdbid`; film, episodi e stagioni intere.
+- **Un episodio = un file.** Nella ricerca di un episodio ogni torrent, anche un pack di stagione, è proposto come quell'episodio con la dimensione del solo file; il **trimmer** fa poi scaricare a qBittorrent solo quel file (come Stremio).
+- **Stagione intera:** Easy Streams risponde per episodio, quindi vengono interrogati tutti gli episodi in parallelo (con cache). Un torrent che compare in più episodi è un pack, mostrato una volta con l'intervallo reale (`S01E07-E08`, non sempre `E01-E10`).
+- **Solo torrent che partono:** seeders e peers reali chiesti ai tracker (scrape UDP BEP 15 e HTTP) — i tracker del torrent più una lista di tracker pubblici veloci, in parallelo, con un tempo massimo per ricerca. I torrent senza seed (o per cui nessun tracker risponde) vengono scartati, gli altri ordinati dal più seminato.
+- **Partenza veloce:** ogni magnet contiene i tracker del torrent più i tracker pubblici veloci.
+- **Trimmer** (solo per i torrent presi da EasyJack): quando Sonarr/Radarr aggiungono un torrent a qBittorrent, i file non richiesti vengono impostati su "Non scaricare". Per un pack di stagione si tengono solo gli episodi mancanti o migliori di quelli su disco; a import finito le voci rimaste nella coda di Sonarr vengono rimosse.
+- **RSS simulato:** Easy Streams non ha un feed, quindi l'RSS si costruisce dagli elementi mancanti (e dagli upgrade sotto il cutoff dei custom format) di Sonarr/Radarr, con intervalli di cortesia.
+- Titoli normalizzati per Sonarr/Radarr (nome ufficiale, anno, tag `ITA` dalla bandiera nella descrizione), categorie SD/HD/UHD/anime.
+- Stato persistente in `data/state.json`; pagina di stato `/status`; healthcheck Docker.
 
 ## Avvio (Docker)
 
 ```bash
-cp .env.example .env     # poi modifica API_KEY ed eventuali chiavi Sonarr/Radarr
+cp .env.example .env     # API_KEY, chiavi di Sonarr/Radarr
 docker compose up -d
 curl http://localhost:8001/health      # -> ok
 ```
 
-Il compose monta `./app` in sola lettura e `./data` per lo stato (`state.json`, con la data di prima comparsa di ogni release).
+Consigliato in qBittorrent: *Opzioni → Download → "Mantieni i file non selezionati nella cartella .unwanted"*, così i pezzi dei file saltati non finiscono accanto agli episodi da importare.
 
 ## Configurazione in Prowlarr
 
@@ -32,46 +34,62 @@ Il compose monta `./app` in sola lettura e `./data` per lo stato (`state.json`, 
 
 | Campo | Valore |
 |---|---|
-| URL | `http://<host>:8001` (se Prowlarr e' in Docker: `http://host.docker.internal:8001`) |
+| URL | `http://<host>:8001` (se Prowlarr è in Docker: `http://host.docker.internal:8001`) |
 | API Key | il valore di `API_KEY` |
 | Categorie | `2000,5000,5070` |
 
-Poi sincronizza con Sonarr/Radarr come per qualsiasi altro indexer.
-
 ## Variabili d'ambiente
 
-| Variabile | Default | Descrizione |
+| Variabile | Default | Significato |
 |---|---|---|
-| `API_KEY` | vuota | chiave richiesta nelle chiamate (vuota = disattivata) |
-| `PORT` | `8001` | porta di ascolto |
-| `ES_BASE` / `ES_CONFIG` | Easy Streams / vuota | addon Stremio a monte e relativa configurazione |
-| `ALLOW_PACKS` | `0` | accetta i pack di stagione |
-| `FAKE_SEEDERS` | `5` | seeders riportati quando nessun tracker risponde allo scrape |
-| `SCRAPE` | `1` | chiede seeders/peers reali ai tracker UDP pubblici (scrape BEP 15), cache per torrent |
-| `SCRAPE_TRACKERS` | opentrackr, stealth.si, torrent.eu.org, demonii, desync, qu.ax | tracker UDP interrogati (separati da virgola); vale il valore piu alto |
-| `SCRAPE_TIMEOUT` | `3` | secondi di attesa per tracker |
-| `SCRAPE_TTL` | `1800` | secondi di cache dei conteggi |
-| `EMPTY_SAMPLE` | `1` | query vuota: `1` titolo di esempio, `0` nessun risultato |
-| `CACHE_TTL` / `EMPTY_TTL` | `1800` / `300` | durata cache (s) per risultati / risultati vuoti |
-| `MIN_INTERVAL` | `0.7` | secondi minimi tra due chiamate all'upstream |
-| `RSS_SIMULATE` | `1` | attiva l'RSS simulato |
-| `SONARR_URL`, `SONARR_KEY`, `RADARR_URL`, `RADARR_KEY` | vuote | necessari per l'RSS simulato |
-| `RSS_MAX_FETCH` | `6` | interrogazioni upstream per ogni chiamata RSS |
-| `RSS_RECENT_TTL` / `RSS_OLD_TTL` | `1800` / `21600` | ricontrollo elementi recenti (<7 giorni) / vecchi |
-| `RSS_UPGRADES` | `1` | propone release anche per elementi gia' presenti sotto il cutoff |
-| `RSS_UPGRADE_RECENT_TTL` / `RSS_UPGRADE_OLD_TTL` | `3600` / `86400` | ricontrollo degli upgrade |
-| `SEASON_SEARCH` | `1` | ricerca per stagione intera (interroga ogni episodio) |
-| `SEASON_WORKERS` | `4` | richieste in parallelo verso l'upstream per una ricerca di stagione |
-| `SEASON_MAX_EPS` | `40` | episodi interrogati al massimo per stagione |
-| `SAMPLE_ID` / `SAMPLE_SERIES_ID` | `tt0133093` / `tt0944947` | titoli di esempio per le query vuote |
-| `STATE_FILE` | `/data/state.json` | file di stato |
+| `API_KEY` | | chiave richiesta da `/api` e `/status` |
+| `PORT` | `8001` | porta HTTP |
+| `ES_BASE` / `ES_CONFIG` | Easy Streams pubblico | indirizzo e configurazione dell'addon |
+| `CACHE_TTL` / `EMPTY_TTL` / `META_TTL` | `1800` / `300` / `86400` | cache (s) di risultati, risultati vuoti, titoli Cinemeta |
+| `MIN_INTERVAL` | `0.7` | secondi minimi tra due richieste all'upstream |
+| `ALLOW_PACKS` | `1` | pack nelle ricerche di stagione |
+| `SEASON_SEARCH` / `SEASON_WORKERS` / `SEASON_MAX_EPS` | `1` / `4` / `40` | ricerca stagione intera |
+| `MIN_SEEDERS` | `1` | sotto questa soglia il torrent non viene restituito |
+| `UNKNOWN_SEEDERS` | `drop` | `drop` scarta i torrent per cui nessun tracker risponde, `keep` li tiene (con `UNKNOWN_AS` seeders) |
+| `SCRAPE` | `1` | chiede seeders/peers ai tracker |
+| `SCRAPE_OWN_TRACKERS` | `1` | interroga anche i tracker propri di ogni torrent |
+| `SCRAPE_BUDGET` / `SCRAPE_TIMEOUT` / `SCRAPE_TTL` | `5` / `3` / `1800` | tempo massimo per ricerca, per tracker, cache (s) |
+| `FAST_TRACKERS` | opentrackr, stealth.si, ... | tracker pubblici (virgola) usati per lo scrape e aggiunti ai magnet |
+| `MAX_MAGNET_TRACKERS` | `30` | tracker al massimo in un magnet |
+| `SONARR_URL` / `SONARR_KEY` / `RADARR_URL` / `RADARR_KEY` | | per RSS simulato e trimmer |
+| `RSS_SIMULATE`, `RSS_MAX_FETCH`, `RSS_*_TTL`, `RSS_UPGRADES` | | RSS simulato |
+| `TRIMMER` | `1` | attiva il trimmer (con `0` i pack negli episodi sono etichettati come stagione) |
+| `QBIT_URL` / `QBIT_USER` / `QBIT_PASS` | `http://host.docker.internal:8081` | WebUI qBittorrent (utente/password non servono con il bypass per la rete locale) |
+| `SONARR_CATEGORY` / `RADARR_CATEGORY` | `sonarr` / `radarr` | categorie qBittorrent di Sonarr/Radarr |
+| `INDEXER_MATCH` | `easyjack` | il trimmer tocca solo i download presi da un indexer con questo nome |
+| `TRIM_INTERVAL` / `TRIM_MAX_PROGRESS` | `10` / `0.5` | ogni quanti secondi controlla; oltre questa percentuale non tocca il torrent |
+| `TRIM_CLEANUP` | `1` | rimuove dalla coda di Sonarr le voci rimaste dei pack importati |
+| `TRIM_DRY_RUN` | `0` | `1` = scrive nei log cosa farebbe senza modificare nulla |
 
 ## Endpoint
 
-- `GET /health` → `ok`
-- `GET /api?t=caps` → capabilities Torznab
-- `GET /api?t=search|tvsearch|movie&q=...&apikey=...`
+| Percorso | |
+|---|---|
+| `/api?t=caps` | capacità Torznab |
+| `/api?t=search\|tvsearch\|movie&...&apikey=` | ricerca |
+| `/health` | `ok` |
+| `/status?apikey=` | pagina con ultime ricerche (trovati/restituiti/scartati e perché) e decisioni del trimmer; `/status.json` in JSON |
+
+## Struttura
+
+```
+app/main.py              avvio: server, salvataggio stato, trimmer
+app/easyjack/config.py   variabili d'ambiente
+app/easyjack/upstream.py Easy Streams e Cinemeta (cache, rate limit)
+app/easyjack/releases.py stream -> release (titolo, dimensione, magnet, mappa file)
+app/easyjack/health.py   scrape dei tracker, filtro e ordinamento
+app/easyjack/search.py   ricerche Torznab (episodio, stagione, film, testo)
+app/easyjack/rss.py      RSS simulato da Sonarr/Radarr
+app/easyjack/trimmer.py  selezione dei file in qBittorrent
+app/easyjack/server.py   HTTP: /api, /health, /status
+tests/                   test (python -m unittest discover -s tests -t .)
+```
 
 ## Licenza
 
-[MIT](LICENSE)
+MIT
